@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maze of Model Town</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a hand-drawn pixel maze shown on a chunky retro handheld. The
+   grey plastic shell, D-pad and A/B buttons are the whole page; the lit screen
+   holds the colour maze; the only bright things on it stay the three that
+   matter -- health, key, lantern -- plus the warm door when you win. */
+:root{
+  --room:#0a0c10;
+  --shell:#c7c2b6;
+  --shell-hi:#d9d4c8;
+  --shell-lo:#a7a195;
+  --shell-line:#8f8a7e;
+  --bezel:#4a4f52;
+  --bezel-lo:#2d3134;
+  --screen-bg:#0c1016;
+  --ink:#3a3730;
+  --ink-soft:#6a655a;
+  --btn:#b23a63;
+  --btn-lo:#7f2545;
+  --dpad:#2a2a2c;
+  --torch:#e8a33d;
+  --font-pixel:"Silkscreen","Courier New",monospace;
+  --font-body:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--room);
+  background-image:radial-gradient(circle at 50% 28%, #141821 0%, #0a0c10 60%);
+  background-attachment:fixed;
+  color:#d7d1c4;
+  font-family:var(--font-body);
+  min-height:100%;
+  display:flex;flex-direction:column;align-items:center;
+  padding:22px 14px 40px;
+}
+
+/* ================= the handheld shell ================= */
+.console{
+  width:100%;max-width:382px;
+  background:linear-gradient(160deg, var(--shell-hi), var(--shell) 40%, var(--shell-lo));
+  border-radius:16px 16px 40px 16px;
+  padding:16px 18px 20px;
+  box-shadow:
+    inset 0 2px 0 rgba(255,255,255,.4),
+    inset 0 -3px 6px rgba(0,0,0,.25),
+    0 18px 40px rgba(0,0,0,.6);
+  border:1px solid var(--shell-line);
+}
+
+/* top strip: power light + label */
+.top{
+  display:flex;align-items:center;gap:8px;
+  padding:0 4px 9px;
+  border-bottom:2px solid var(--shell-line);
+  margin-bottom:12px;
+}
+.power{width:7px;height:7px;border-radius:50%;background:#c43f3f;
+       box-shadow:0 0 5px rgba(196,63,63,.8);flex:none}
+.top .lbl{font-family:var(--font-pixel);font-size:.52rem;letter-spacing:.14em;
+          color:var(--ink-soft);text-transform:uppercase}
+.top .sound{margin-left:auto;display:flex;align-items:center;gap:5px;
+            font-family:var(--font-pixel);font-size:.52rem;color:var(--ink-soft);letter-spacing:.1em}
+#soundled{width:7px;height:7px;border-radius:50%;background:#5fae57;
+          box-shadow:0 0 5px rgba(95,174,87,.7)}
+#soundled.off{background:#6a655a;box-shadow:none}
+
+/* bezel + screen */
+.bezel{
+  background:linear-gradient(160deg,var(--bezel),var(--bezel-lo));
+  border-radius:10px 10px 18px 10px;
+  padding:14px 16px 16px;
+  box-shadow:inset 0 2px 5px rgba(0,0,0,.6);
+}
+.bezel .strip{display:flex;gap:3px;justify-content:flex-end;margin-bottom:8px}
+.bezel .strip i{width:16px;height:3px;border-radius:2px;display:block}
+.bezel .strip i:nth-child(1){background:#8f3a6a}
+.bezel .strip i:nth-child(2){background:#3a5a8f}
+.screen{
+  position:relative;
+  background:var(--screen-bg);
+  border:2px solid #05070a;
+  border-radius:4px;
+  padding:8px;
+  overflow:hidden;
+}
+
+/* hud inside the screen */
+.hud{
+  display:flex;align-items:center;gap:10px;
+  margin-bottom:7px;padding-bottom:6px;
+  border-bottom:1px solid rgba(255,255,255,.07);
+}
+.hud .grp{display:flex;align-items:center;gap:5px}
+.hearts{display:flex;gap:3px}
+.hud canvas{display:block;image-rendering:pixelated}
+.hud canvas.gone{opacity:.2}
+#keyIcon{opacity:.22}
+#keyIcon.has{opacity:1;filter:drop-shadow(0 0 4px rgba(232,187,73,.6))}
+.hud .steps{margin-left:auto;display:flex;align-items:center;gap:5px;
+            font-family:var(--font-pixel);font-size:.72rem;color:#b9b3a6}
+
+#board{display:block;width:100%;height:auto;image-rendering:pixelated;border-radius:2px}
+
+.msg{
+  margin-top:7px;min-height:30px;font-size:.72rem;line-height:1.35;
+  color:#b9b3a6;display:flex;align-items:center;
+}
+.msg.bad{color:#ef8a8a}
+.msg.good{color:var(--torch)}
+
+/* damage flash + win glow overlay */
+.flash{position:absolute;inset:0;pointer-events:none;opacity:0}
+.screen.hurt .flash{background:rgba(196,63,63,.45);animation:flash .4s ease}
+.screen.win .flash{
+  background:radial-gradient(circle at 86% 24%, rgba(246,207,114,.55), transparent 66%);
+  opacity:1;transition:opacity .6s ease;
+}
+@keyframes flash{0%{opacity:.7}100%{opacity:0}}
+.screen.shake{animation:shake .34s ease}
+@keyframes shake{
+  0%,100%{transform:translate(0,0)}
+  20%{transform:translate(-3px,2px)}40%{transform:translate(3px,-2px)}
+  60%{transform:translate(-2px,-2px)}80%{transform:translate(2px,2px)}
+}
+
+/* end-of-game card drawn over the screen */
+.endcard{
+  position:absolute;inset:0;display:none;
+  flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  background:rgba(8,10,14,.86);text-align:center;padding:12px;
+}
+.endcard.show{display:flex}
+.endcard h2{font-family:var(--font-pixel);font-size:1rem;margin:0;letter-spacing:.04em}
+.endcard.win h2{color:#f0c65a}
+.endcard.lose h2{color:#ef8a8a}
+.endcard p{margin:2px 0 0;font-size:.7rem;color:#b9b3a6}
+.endcard .again{margin-top:6px;font-family:var(--font-pixel);font-size:.56rem;
+                color:var(--ink-soft);letter-spacing:.08em}
+
+/* brand printed on the shell */
+.brand{
+  display:flex;align-items:baseline;gap:9px;
+  padding:12px 4px 4px;
+}
+.brand b{font-family:var(--font-pixel);font-size:1.15rem;color:#4a4036;letter-spacing:.02em}
+.brand span{font-family:var(--font-pixel);font-size:.5rem;color:var(--ink-soft);
+            letter-spacing:.14em;text-transform:uppercase}
+
+/* legend printed on the shell */
+.legend{
+  display:flex;flex-wrap:wrap;gap:6px 12px;
+  padding:9px 10px;margin:4px 2px 0;
+  background:rgba(0,0,0,.07);border-radius:6px;
+  border:1px solid var(--shell-line);
+}
+.legend div{display:flex;align-items:center;gap:6px;
+            font-family:var(--font-pixel);font-size:.5rem;color:var(--ink);letter-spacing:.06em}
+.legend canvas{display:block;image-rendering:pixelated;flex:none;border:1px solid #05070a}
+
+/* ================= controls ================= */
+.controls{
+  display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
+  padding:20px 6px 4px;
+}
+.speaker{width:40px;height:52px;justify-self:start;margin-left:8px;border-radius:5px;
+         background:repeating-linear-gradient(118deg, rgba(0,0,0,.16) 0 3px, transparent 3px 8px)}
+/* d-pad */
+.dpad{position:relative;width:120px;height:120px;justify-self:center}
+.dpad button{
+  position:absolute;width:40px;height:40px;padding:0;
+  background:linear-gradient(160deg,#39393c,var(--dpad));
+  border:none;color:#9a9a9e;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  font-size:.8rem;
+  box-shadow:0 3px 0 #141416;
+  transition:transform .05s,box-shadow .05s,color .1s;
+}
+.dpad button:hover:not(:disabled){color:var(--torch)}
+.dpad button:active:not(:disabled){transform:translateY(3px);box-shadow:0 0 0 #141416}
+.dpad button:focus-visible{outline:2px solid var(--torch);outline-offset:2px;z-index:2}
+.dpad button:disabled{opacity:.4;cursor:default}
+.dpad .u{top:0;left:40px;border-radius:7px 7px 0 0}
+.dpad .d{top:80px;left:40px;border-radius:0 0 7px 7px}
+.dpad .l{top:40px;left:0;border-radius:7px 0 0 7px}
+.dpad .r{top:40px;left:80px;border-radius:0 7px 7px 0}
+.dpad .c{position:absolute;top:40px;left:40px;width:40px;height:40px;
+         background:var(--dpad);display:flex;align-items:center;justify-content:center}
+.dpad .c::after{content:"";width:12px;height:12px;border-radius:50%;
+                background:#141416;box-shadow:inset 0 1px 2px rgba(0,0,0,.8)}
+
+/* A / B */
+.ab{display:flex;flex-direction:column;align-items:center;gap:12px;justify-self:end;margin-right:8px}
+.ab .btn{display:flex;flex-direction:column;align-items:center;gap:5px}
+.ab button{
+  width:46px;height:46px;border-radius:50%;padding:0;
+  background:radial-gradient(circle at 36% 32%, #d75c86, var(--btn) 55%, var(--btn-lo));
+  border:none;cursor:pointer;
+  box-shadow:0 4px 0 #5e1a34, inset 0 2px 3px rgba(255,255,255,.3);
+  transition:transform .05s,box-shadow .05s;
+}
+.ab button:active{transform:translateY(4px);box-shadow:0 0 0 #5e1a34, inset 0 2px 3px rgba(255,255,255,.3)}
+.ab button:focus-visible{outline:2px solid var(--torch);outline-offset:3px}
+.ab .btn span{font-family:var(--font-pixel);font-size:.48rem;letter-spacing:.06em;color:#6a655a}
+
+.hint{text-align:center;margin:16px 0 0;font-size:.66rem;letter-spacing:.1em;
+      text-transform:uppercase;color:#5a564d}
+
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<div class="console">
+
+  <div class="top">
+    <span class="power"></span>
+    <span class="lbl">Maze of Model Town</span>
+    <span class="sound"><span id="soundled"></span>Sound</span>
+  </div>
+
+  <div class="bezel">
+    <div class="strip"><i></i><i></i></div>
+    <div class="screen" id="screen">
+      <div class="hud">
+        <div class="grp"><span class="hearts" id="hearts"></span></div>
+        <div class="grp"><canvas id="keyIcon" width="16" height="16"></canvas></div>
+        <div class="steps"><canvas id="stepIcon" width="16" height="16"></canvas><span id="steps">0</span></div>
+      </div>
+      <canvas id="board" width="96" height="96" aria-label="Maze"></canvas>
+      <p class="msg" id="msg">You wake in the dark. The lantern lights one step around you.</p>
+      <div class="flash"></div>
+      <div class="endcard" id="endcard"></div>
+    </div>
+  </div>
+
+  <div class="brand"><b>ECOSYSTEM</b><span>Mini Console</span></div>
+
+  <div class="legend" id="legend"></div>
+
+  <div class="controls">
+    <div class="speaker"></div>
+    <div class="dpad">
+      <button class="u" data-dir="W" aria-label="Up">&#9650;</button>
+      <button class="l" data-dir="A" aria-label="Left">&#9664;</button>
+      <span class="c"></span>
+      <button class="r" data-dir="D" aria-label="Right">&#9654;</button>
+      <button class="d" data-dir="S" aria-label="Down">&#9660;</button>
+    </div>
+    <div class="ab">
+      <div class="btn"><button id="btnA" aria-label="Play again"></button><span>RESTART</span></div>
+      <div class="btn"><button id="btnB" aria-label="Sound on/off"></button><span>SOUND</span></div>
+    </div>
+  </div>
+
+</div>
+
+<p class="hint">Move: D-pad or W A S D &middot; RESTART: play again &middot; SOUND: on/off</p>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ============ shared palette ============ */
+  var PAL = {
+    "0":"#090c10","1":"#2d353e","2":"#1e252c","3":"#434f5c","4":"#5a6977",
+    "5":"#10151a","6":"#2e3842",
+    "I":"#8d959d","i":"#5c646c",
+    "y":"#9c7220","Y":"#e8bb49",
+    "w":"#4a3119","W":"#6d4a26",
+    "c":"#28506f","C":"#3f7097",
+    "f":"#d9ab7d","a":"#b4731d","A":"#f6cf72",
+    "r":"#8f2b2b","R":"#c43f3f",
+    "b":"#d7d1c4",
+    "s":"#e8b088","h":"#39271a","n":"#efe9dc","l":"#93b7d8","g":"#4e9e3a"
+  };
+
+  /* ============ tiles (16x16, hand-drawn) ============ */
+  var FLOOR = [
+    "2222222222222222","2111111111111112","2111111121111112","2111112111111112",
+    "2111111111121112","2112111111111112","2111111111111112","2111111211111112",
+    "2111111111111112","2111211111111112","2111111111112112","2111111111111112",
+    "2112111121111112","2111111111111112","2111111111111112","2222222222222222"
+  ];
+  var FLOOR2 = [                                  /* a cracked slab */
+    "2222222222222222","2111111111111112","2111115111111112","2111111511111112",
+    "2111111151111112","2111111115111112","2111111111511112","2111112111151112",
+    "2111111111111512","2111211111111112","2111111111112112","2111111111111112",
+    "2112111121111112","2111111111111112","2111111111111112","2222222222222222"
+  ];
+  var FLOOR3 = [                                  /* pebbled slab */
+    "2222222222222222","2116111111161112","2111111121111112","2111112111116112",
+    "2111111111121112","2112111111111112","2116111111111612","2111111211111112",
+    "2111111111111112","2111211161111112","2111111111112112","2111611111161112",
+    "2112111121111112","2111111111111112","2111111111111112","2222222222222222"
+  ];
+  var WALL = [
+    "4444444444444444","2222222222222222","3333333233333332","3333333233333332",
+    "6666666266666662","2222222222222222","3332333333323333","3332333333323333",
+    "6662666666626666","2222222222222222","3333333233333332","3333333233333332",
+    "6666666266666662","2222222222222222","3332333333323333","6662666666626666"
+  ];
+  var TRAP = [
+    "2222222222222222","2111111111111112","2100000000000012","2100000000000012",
+    "2100000000000012","210I000I000I0012","21III0III0III012","21III0III0III012",
+    "21IIIIIIIIIIII12","2100000000000012","2111111111111112","2111111111111112",
+    "2111111111111112","2111111111111112","2111111111111112","2222222222222222"
+  ];
+  var TRAP_HOT = [                                /* spikes sprung + red glow */
+    "2222222222222222","21RR11111111RR12","210R0000000R0012","2R0R00000R0R0012",
+    "2R0R00000R0R0R12","R10I000I000I001R","21III0III0III012","R1III0III0III01R",
+    "21IIIIIIIIIIII12","2R0000000000R012","21R1111111R11112","2111R1111R111112",
+    "2111111111111112","2111111111111112","2111111111111112","2222222222222222"
+  ];
+  var KEY = [
+    "2222222222222222","2111111111111112","2111111111111112","2111111111111112",
+    "2111111111111112","211yyy1111111112","211y1y1111111112","211yyyYYYYYY1112",
+    "211111111Y1Y1112","2111111111111112","2111111111111112","2111111111111112",
+    "2111111111111112","2111111111111112","2111111111111112","2222222222222222"
+  ];
+  var DOOR = [
+    "2222222222222222","2IIIIIIIIIIIIII2","2IwwwwwwwwwwwwI2","2IwWwwWwwWwwWwI2",
+    "2IwWwwWwwWwwWwI2","2IIIIIIIIIIIIII2","2IwWwwWwwWwwWwI2","2IwWwwWwwWwwWwI2",
+    "2IwWwww00wwwWwI2","2IwWwww00wwwWwI2","2IIIIIIIIIIIIII2","2IwWwwWwwWwwWwI2",
+    "2IwWwwWwwWwwWwI2","2IwWwwWwwWwwWwI2","2IIIIIIIIIIIIII2","2222222222222222"
+  ];
+  var DOOR_OPEN = [                               /* swung open, light pours out */
+    "2222222222222222","2IIIIIIIIIIIIII2","2IwWwwWwwWwwWwI2","2IwAaaaaaaaaAwI2",
+    "2IwAffffffffAwI2","2IwAffffffffAwI2","2IwAffffffffAwI2","2IwAffffffffAwI2",
+    "2IwAffffffffAwI2","2IwAffffffffAwI2","2IwAaaaaaaaaAwI2","2IwWwwWwwWwwWwI2",
+    "2IIIIIIIIIIIIII2","2IwwwwwwwwwwwwI2","2IIIIIIIIIIIIII2","2222222222222222"
+  ];
+  var DARK = [
+    "0000000000000000","0000050000000000","0000000000005000","0000000000000000",
+    "0050000000000000","0000000000000000","0000000005000000","0000000000000000",
+    "0000000000000000","0000500000000000","0000000000000000","0000000000050000",
+    "0000000000000000","0050000000000000","0000000000000000","0000000000000000"
+  ];
+  /* hero, two walk frames; lantern on the right = facing right */
+  var HERO_A = [
+    "................",".....0nnnn0.....","....0nnnnnn0....","...0RRRRRRRRR0..",
+    "....0hssssh0....","....0s0ss0s0....","....0ssssss0....","....0hsssh00....",
+    ".....0hhhh0.A...","....0nllln0.aA..","...0nlRRln0..a..","...0nlllln0.....",
+    "...0ncccn0......","....0cccc0......","....0c00c0......","...0nggggn0....."
+  ];
+  var HERO_B = [
+    "................",".....0nnnn0.....","....0nnnnnn0....","...0RRRRRRRRR0..",
+    "....0hssssh0....","....0s0ss0s0....","....0ssssss0....","....0hsssh00....",
+    ".....0hhhh0.A...","....0nllln0.aA..","...0nlRRln0..a..","...0nlllln0.....",
+    "...0ncccn0......","...0cc00cc0.....","..0ng0..0gn0....","..0ngg..ggn0...."
+  ];
+
+  /* hud icons */
+  var HEART = ["..RR.RR.","RRRRRRRR","RRRRRRRR",".RRRRRR.","..RRRR..","...RR...","........","........"];
+  var BOOT  = [".b.b.b..","..bbb...",".bbbbb..",".bbbbb..","..bbb...","........","..bbb...","..bbb..."];
+  var KEYICON = ["..YYY...",".Y...Y..",".Y...Y..","..YYY...","...Y....","...YY...","...Y....","...YYY.."];
+
+  /* ============ draw helpers ============ */
+  function paint(ctx, art, scale, ox, oy){
+    for (var y = 0; y < art.length; y++){
+      var line = art[y];
+      for (var x = 0; x < line.length; x++){
+        var ch = line.charAt(x);
+        if (ch === "."){ continue; }
+        ctx.fillStyle = PAL[ch] || "#f0f";
+        ctx.fillRect(ox + x * scale, oy + y * scale, scale, scale);
+      }
+    }
+  }
+  function flip(art){
+    var out = [];
+    for (var i = 0; i < art.length; i++){ out.push(art[i].split("").reverse().join("")); }
+    return out;
+  }
+  function makeIcon(canvas, art, scale){
+    canvas.width = art[0].length * scale;
+    canvas.height = art.length * scale;
+    canvas.style.width = canvas.width + "px";
+    canvas.style.height = canvas.height + "px";
+    paint(canvas.getContext("2d"), art, scale, 0, 0);
+  }
+
+  /* ============ sound: Web Audio, no files ============ */
+  var AC = null, muted = false;
+  function ctx(){
+    if (!AC){ try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ AC = null; } }
+    return AC;
+  }
+  function tone(freq, dur, type, vol, slideTo){
+    var c = ctx();
+    if (!c || muted){ return; }
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = type || "square";
+    o.frequency.setValueAtTime(freq, c.currentTime);
+    if (slideTo){ o.frequency.linearRampToValueAtTime(slideTo, c.currentTime + dur); }
+    g.gain.setValueAtTime(vol || 0.08, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
+    o.connect(g); g.connect(c.destination);
+    o.start(); o.stop(c.currentTime + dur);
+  }
+  function sfx(name){
+    if (name === "step"){ tone(180, 0.06, "square", 0.05); }
+    else if (name === "wall"){ tone(90, 0.09, "sawtooth", 0.06); }
+    else if (name === "key"){ tone(520, 0.08, "square", 0.07); setTimeout(function(){ tone(784, 0.12, "square", 0.07); }, 80); }
+    else if (name === "trap"){ tone(150, 0.22, "sawtooth", 0.12, 50); }
+    else if (name === "locked"){ tone(110, 0.14, "triangle", 0.07); }
+    else if (name === "door"){ tone(260, 0.5, "sine", 0.09, 170); }
+    else if (name === "win"){ [523,659,784,1047].forEach(function(f,i){ setTimeout(function(){ tone(f, 0.16, "square", 0.08); }, i*110); }); }
+    else if (name === "die"){ tone(300, 0.5, "sawtooth", 0.1, 60); }
+  }
+
+  /* ============ the maze (same plan + rules as the C# version) ============ */
+  var PLAN = ["..#...",
+              ".#..^.",
+              "....#.",
+              "^.##..",
+              ".#..#^",
+              "...K.."];
+  var DOORS = [[0,0],[0,1],[0,3],[0,4],[0,5]];   // top row only, all reachable
+  var LIMIT = 30;                                // escape within this many steps
+  var SIZE = 6, TILE = 16;
+
+  var board = document.getElementById("board");
+  var bctx  = board.getContext("2d");
+  var screen = document.getElementById("screen");
+  var msgEl  = document.getElementById("msg");
+  var heartsEl = document.getElementById("hearts");
+  var keyEl  = document.getElementById("keyIcon");
+  var stepsEl = document.getElementById("steps");
+  var endEl  = document.getElementById("endcard");
+  var ledEl  = document.getElementById("soundled");
+  var dpad   = document.querySelectorAll(".dpad button");
+
+  var flashEl = document.querySelector(".flash");
+  var maze, seen, row, col, health, steps, hasKey, over, won, facing, frame, entered, doorR, doorC;
+
+  function tileArt(ch){
+    if (ch === "#"){ return WALL; }
+    if (ch === "^"){ return TRAP; }
+    if (ch === "K"){ return KEY; }
+    if (ch === "D"){ return won ? DOOR_OPEN : DOOR; }
+    return FLOOR;
+  }
+  /* a stable floor variant per cell, so the texture never flickers */
+  function floorFor(r, c){
+    var pick = (r * 3 + c * 7) % 3;
+    if (pick === 1){ return FLOOR2; }
+    if (pick === 2){ return FLOOR3; }
+    return FLOOR;
+  }
+
+  function reset(){
+    maze = []; seen = [];
+    for (var r = 0; r < SIZE; r++){
+      maze.push(PLAN[r].split(""));
+      seen.push([false, false, false, false, false, false]);
+    }
+    var pick = DOORS[Math.floor(Math.random() * DOORS.length)];
+    doorR = pick[0]; doorC = pick[1];
+    maze[doorR][doorC] = "D";
+    flashEl.style.background = "";
+    row = 5; col = 0; health = 3; steps = 0;
+    hasKey = false; over = false; won = false;
+    facing = "R"; frame = 0; entered = false;
+    light(row, col);
+    say("You wake in the dark. The lantern lights one step around you.", "");
+    endEl.className = "endcard";
+    screen.className = "screen";
+    setPad(true);
+    draw(); drawHud();
+  }
+
+  function light(r, c){
+    seen[r][c] = true;
+    if (r > 0){ seen[r-1][c] = true; }
+    if (r < SIZE-1){ seen[r+1][c] = true; }
+    if (c > 0){ seen[r][c-1] = true; }
+    if (c < SIZE-1){ seen[r][c+1] = true; }
+  }
+
+  function draw(){
+    for (var r = 0; r < SIZE; r++){
+      for (var c = 0; c < SIZE; c++){
+        var art;
+        if (!seen[r][c]){ art = DARK; }
+        else if (maze[r][c] === "."){ art = floorFor(r, c); }
+        else { art = tileArt(maze[r][c]); }
+        paint(bctx, art, 1, c * TILE, r * TILE);
+      }
+    }
+    if (!entered){
+      var hero = (frame === 0) ? HERO_A : HERO_B;
+      if (facing === "L"){ hero = flip(hero); }
+      paint(bctx, hero, 1, col * TILE, row * TILE);
+    }
+  }
+
+  function drawHud(){
+    heartsEl.textContent = "";
+    for (var i = 0; i < 3; i++){
+      var h = document.createElement("canvas");
+      makeIcon(h, HEART, 2);
+      if (i >= health){ h.className = "gone"; }
+      heartsEl.appendChild(h);
+    }
+    keyEl.className = hasKey ? "has" : "";
+    stepsEl.textContent = steps + " / " + LIMIT;
+    stepsEl.style.color = (steps >= LIMIT - 5) ? "#ef8a8a" : "#b9b3a6";
+  }
+
+  function say(text, kind){ msgEl.textContent = text; msgEl.className = "msg" + (kind ? " " + kind : ""); }
+  function setPad(on){ for (var i = 0; i < dpad.length; i++){ dpad[i].disabled = !on; } }
+
+  function endCard(){
+    endEl.className = "endcard show " + (won ? "win" : "lose");
+    var title = won ? "You escaped" : "You died";
+    var sub = won ? (steps + " steps, " + health + " health left")
+                  : (health <= 0 ? ("the traps got you after " + steps + " steps")
+                                 : ("your lantern burned out after " + steps + " steps"));
+    endEl.innerHTML = "";
+    var h = document.createElement("h2"); h.textContent = title;
+    var p = document.createElement("p"); p.textContent = sub;
+    var a = document.createElement("p"); a.className = "again"; a.textContent = "Press RESTART or Enter";
+    endEl.appendChild(h); endEl.appendChild(p); endEl.appendChild(a);
+  }
+
+  /* trap jolt: spike flash on the tile, screen shake + red flash, thud */
+  function jolt(r, c){
+    sfx("trap");
+    paint(bctx, TRAP_HOT, 1, c * TILE, r * TILE);
+    screen.classList.add("hurt", "shake");
+    setTimeout(function(){ screen.classList.remove("hurt", "shake"); }, 360);
+  }
+
+  /* the win walk-through: door opens, light spills, hero steps in */
+  function winSequence(){
+    sfx("door");
+    var fx = Math.round((doorC + 0.5) / SIZE * 100);
+    var fy = Math.round((doorR + 0.5) / SIZE * 100);
+    flashEl.style.background = "radial-gradient(circle at " + fx + "% " + fy + "%, rgba(246,207,114,.55), transparent 64%)";
+    screen.classList.add("win");
+    draw();                                  // hero standing in the open doorway
+    setTimeout(function(){ sfx("win"); }, 160);
+    setTimeout(function(){ entered = true; draw(); }, 650);   // hero walks in
+    setTimeout(function(){ endCard(); }, 1150);
+  }
+
+  function step(dir){
+    if (over){ return; }
+    var nr = row, nc = col;
+    if (dir === "W"){ nr = row - 1; }
+    else if (dir === "S"){ nr = row + 1; }
+    else if (dir === "A"){ nc = col - 1; facing = "L"; }
+    else if (dir === "D"){ nc = col + 1; facing = "R"; }
+    else { return; }
+
+    if (nr < 0 || nr >= SIZE || nc < 0 || nc >= SIZE){ say("The outer wall stops you.", ""); sfx("wall"); draw(); return; }
+    if (maze[nr][nc] === "#"){ say("A stone wall blocks that way.", ""); sfx("wall"); draw(); return; }
+
+    row = nr; col = nc; steps++; frame = 1 - frame;
+    light(row, col);
+
+    var here = maze[row][col];
+    if (here === "^"){
+      health--;
+      maze[row][col] = ".";
+      say(health <= 0 ? "A hidden trap. That was your last heart." : "A hidden trap! You lose one heart.", "bad");
+      jolt(row, col);
+      drawHud();
+      if (health <= 0){ over = true; setPad(false); setTimeout(function(){ sfx("die"); endCard(); }, 380); return; }
+      if (steps >= LIMIT){ setTimeout(function(){ draw(); loseByTime(); }, 360); return; }
+      setTimeout(draw, 360);
+      return;
+    }
+    else if (here === "K"){ hasKey = true; maze[row][col] = "."; say("You found the rusty key.", "good"); sfx("key"); }
+    else if (here === "D" && hasKey){
+      won = true; over = true; setPad(false);
+      say("The key turns. The door swings open.", "good");
+      drawHud();
+      winSequence();
+      return;
+    }
+    else if (here === "D"){ say("The door is locked. Find the key first.", ""); sfx("locked"); }
+    else { say("An empty corridor.", ""); sfx("step"); }
+
+    if (!won && maze[row][col] !== "D"
+        && Math.abs(row - doorR) + Math.abs(col - doorC) <= 2){
+      msgEl.textContent += "  A cold draft -- the door is near.";
+    }
+
+    draw(); drawHud();
+    if (!won && steps >= LIMIT){ loseByTime(); }
+  }
+
+  /* the lantern runs out of oil: a time loss, separate from the traps */
+  function loseByTime(){
+    over = true; setPad(false);
+    say("Your lantern burns out. The dark closes in.", "bad");
+    screen.classList.add("hurt", "shake");
+    setTimeout(function(){ screen.classList.remove("hurt", "shake"); sfx("die"); endCard(); }, 420);
+  }
+
+  /* ============ legend printed on the shell ============ */
+  (function buildLegend(){
+    var rows = [[FLOOR,"Floor"],[WALL,"Wall"],[TRAP,"Trap"],[KEY,"Key"],[DOOR,"Door"]];
+    var box = document.getElementById("legend");
+    for (var i = 0; i < rows.length; i++){
+      var d = document.createElement("div");
+      var cv = document.createElement("canvas");
+      makeIcon(cv, rows[i][0], 1);
+      cv.style.width = "18px"; cv.style.height = "18px";
+      var t = document.createElement("span"); t.textContent = rows[i][1];
+      d.appendChild(cv); d.appendChild(t); box.appendChild(d);
+    }
+  })();
+
+  makeIcon(keyEl, KEYICON, 2);
+  makeIcon(document.getElementById("stepIcon"), BOOT, 2);
+
+  /* ============ controls ============ */
+  function toggleSound(){ muted = !muted; ledEl.className = muted ? "off" : ""; if (!muted){ ctx(); sfx("step"); } }
+
+  for (var i = 0; i < dpad.length; i++){
+    dpad[i].addEventListener("click", function(e){ ctx(); step(e.currentTarget.getAttribute("data-dir")); });
+  }
+  document.getElementById("btnA").addEventListener("click", function(){ ctx(); reset(); });
+  document.getElementById("btnB").addEventListener("click", toggleSound);
+
+  document.addEventListener("keydown", function(e){
+    var k = e.key.toLowerCase(), dir = "";
+    if (k === "w" || k === "arrowup"){ dir = "W"; }
+    else if (k === "s" || k === "arrowdown"){ dir = "S"; }
+    else if (k === "a" || k === "arrowleft"){ dir = "A"; }
+    else if (k === "d" || k === "arrowright"){ dir = "D"; }
+    else if (k === "enter" || k === "r"){ e.preventDefault(); ctx(); reset(); return; }
+    else if (k === "m"){ toggleSound(); return; }
+    if (dir){ e.preventDefault(); ctx(); step(dir); }
+  });
+
+  reset();
+})();
+</script>
+</body>
+</html>
